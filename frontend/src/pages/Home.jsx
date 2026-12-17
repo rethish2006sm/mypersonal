@@ -23,10 +23,9 @@ export default function Home() {
       <nav className="home-navbar">
         <div className="home-brand">
           <span className="brand-mark">TP</span>
-          <span>Teacher Portal</span>
         </div>
+        <span className="welcome-text">Welcome Rethish sir</span>
         <div className="home-nav-actions">
-          <span className="welcome-text">Welcome Rethish sir</span>
           <button className="secondary home-logout" onClick={logout}>Log out</button>
         </div>
       </nav>
