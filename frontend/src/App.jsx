@@ -276,9 +276,22 @@ function EnrollPage() {
 function ProtectedRoute({ children }) {
   const [auth, setAuth] = useState(null);
   useEffect(() => {
-    api("/api/auth/me")
-      .then(() => setAuth(true))
-      .catch(() => setAuth(false));
+    let active = true;
+    const checkSession = async () => {
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        try {
+          await api("/api/auth/me");
+          if (active) setAuth(true);
+          return;
+        } catch (error) {
+          if (error.message !== "Authentication required" || attempt === 4) break;
+          await new Promise((resolve) => setTimeout(resolve, 500));
+        }
+      }
+      if (active) setAuth(false);
+    };
+    checkSession();
+    return () => { active = false; };
   }, []);
   if (auth === null)
     return (
