@@ -19,6 +19,7 @@ import StandardsPage from "./pages/StandardsPage";
 import StandardFoldersPage from "./pages/StandardFoldersPage";
 import FolderPage from "./pages/FolderPage";
 import SubjectPage from "./pages/SubjectPage";
+import WhiteboardPage from "./pages/WhiteboardPage";
 
 const API_URL = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '')
 const api = async (path, options = {}) => {
@@ -321,6 +322,7 @@ export default function App() {
             </ProtectedRoute>
           }
         />
+        <Route path="/whiteboard" element={<ProtectedRoute><WhiteboardPage /></ProtectedRoute>} />
         <Route path="/ssc" element={<ProtectedRoute><StandardsPage board="SSC" /></ProtectedRoute>} />
         <Route path="/ssc/:standard" element={<ProtectedRoute><SubjectPage board="SSC" /></ProtectedRoute>} />
         <Route path="/ssc/:standard/subject/:subject" element={<ProtectedRoute><StandardFoldersPage board="SSC" /></ProtectedRoute>} />
