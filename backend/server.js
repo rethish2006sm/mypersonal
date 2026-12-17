@@ -19,7 +19,10 @@ if (!process.env.MONGODB_URI || !process.env.OWNER_ENROLLMENT_SECRET || !process
 app.set('trust proxy', 1); app.use(express.json({ limit: '100kb' })); app.use(cookieParser());
 app.use((req, res, next) => { const requestOrigin = req.headers.origin; if (requestOrigin === ORIGIN) { res.setHeader('Access-Control-Allow-Origin', requestOrigin); res.setHeader('Access-Control-Allow-Credentials', 'true'); res.setHeader('Access-Control-Allow-Headers', 'Content-Type'); res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS'); } if (req.method === 'OPTIONS') return res.sendStatus(204); next(); });
 app.use((req, res, next) => { res.setHeader('Cache-Control', 'no-store'); res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('X-Frame-Options', 'DENY'); res.setHeader('Referrer-Policy', 'no-referrer'); next(); });
-app.use('/api/auth', rateLimit({ windowMs: 60 * 1000, limit: 30, standardHeaders: true, legacyHeaders: false }));
+const authLimiter = rateLimit({ windowMs: 60 * 1000, limit: 120, standardHeaders: true, legacyHeaders: false });
+const authWriteLimiter = rateLimit({ windowMs: 60 * 1000, limit: 30, standardHeaders: true, legacyHeaders: false });
+app.use('/api/auth', authLimiter);
+app.use(['/api/auth/enroll/options', '/api/auth/enroll/verify', '/api/auth/qr/create', '/api/auth/qr/:sessionId/verify'], authWriteLimiter);
 const hash = (v) => crypto.createHmac('sha256', process.env.SESSION_SECRET).update(v).digest('hex'); const randomToken = (n = 32) => crypto.randomBytes(n).toString('base64url');
 const validSecret = (v) => { try { const a = Buffer.from(String(v)); const b = Buffer.from(process.env.OWNER_ENROLLMENT_SECRET); return a.length === b.length && crypto.timingSafeEqual(a, b); } catch { return false; } };
 
