@@ -716,9 +716,6 @@ function FolderWorkspace({
                   </div>
                 )}
 
-                <span className="absolute bottom-3 left-3 rounded-lg bg-black/50 px-3 py-1 text-[10px] font-bold text-white backdrop-blur">
-                  FOLDER COVER
-                </span>
               </div>
 
               <div className="relative p-4">
@@ -868,8 +865,6 @@ function FolderDetails({
 
       {/* IMAGES INSIDE FOLDER */}
       <div className="mt-9">
-        <h3 className="text-sm font-extrabold">Folder contents</h3>
-
         {images.length === 0 ? (
           <div className="mt-5 rounded-xl border border-dashed border-gray-200 p-10 text-center">
             <div className="text-4xl">🖼️</div>
