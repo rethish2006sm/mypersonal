@@ -14,6 +14,7 @@ import {
   useSearchParams,
 } from "react-router-dom";
 import "./App.css";
+import Home from "./pages/Home";
 
 const API_URL = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '')
 const api = async (path, options = {}) => {
@@ -301,37 +302,6 @@ function ProtectedRoute({ children }) {
     );
   return auth ? children : <Navigate to="/" replace />;
 }
-function HomePage() {
-  const navigate = useNavigate();
-  const logout = async () => {
-    await api("/api/auth/logout", { method: "POST", body: "{}" });
-    navigate("/", { replace: true });
-  };
-  return (
-    <main className="dashboard">
-      <div className="dashboard-top">
-        <div className="brand-mark">TP</div>
-        <button className="secondary" onClick={logout}>
-          Log out
-        </button>
-      </div>
-      <div className="dashboard-content">
-        <p className="eyebrow">TEACHER PORTAL</p>
-        <h1>Welcome home</h1>
-        <p className="muted">
-          You have successfully signed in with your registered passkey. This is your home page.
-        </p>
-        <div className="dashboard-panel">
-          <span className="check">✓</span>
-          <div>
-            <strong>Secure session active</strong>
-            <p>Your secure teacher session is active.</p>
-          </div>
-        </div>
-      </div>
-    </main>
-  );
-}
 export default function App() {
   return (
     <BrowserRouter>
@@ -343,7 +313,7 @@ export default function App() {
           path="/home"
           element={
             <ProtectedRoute>
-              <HomePage />
+              <Home />
             </ProtectedRoute>
           }
         />
