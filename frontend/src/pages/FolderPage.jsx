@@ -21,7 +21,7 @@ export default function FolderPage() {
 
   const logout = async () => { await api("/api/auth/logout", { method: "POST", body: "{}" }).catch(() => {}); navigate("/", { replace: true }); };
   const addLink = async (event) => { event.preventDefault(); if (!title.trim() || !/^https?:\/\//i.test(url.trim())) { setError("Enter a title and a valid http(s) link."); return; } try { const result = await api(`/api/content/folders/${folderId}/links`, { method: "POST", body: JSON.stringify({ title: title.trim(), url: url.trim() }) }); setFolder((current) => ({ ...current, links: [...(current.links || []), result.link].sort((a, b) => a.title.localeCompare(b.title)) })); setTitle(""); setUrl(""); setLinkModal(false); } catch (e) { setError(e.message); } };
-  const removeLink = async (id) => { try { await api(`/api/content/links/${id}`, { method: "DELETE" }); setFolder((current) => ({ ...current, links: current.links.filter((link) => link.id !== id) })); } catch (e) { setError(e.message); } };
+  const removeLink = async (id) => { const link = folder?.links?.find((item) => item.id === id); if (!window.confirm(`Delete "${link?.title || "this link"}"?`)) return; try { await api(`/api/content/links/${id}`, { method: "DELETE" }); setFolder((current) => ({ ...current, links: current.links.filter((item) => item.id !== id) })); } catch (e) { setError(e.message); } };
 
   if (loading) return <main className="min-h-screen bg-[#f8f9fc]"><Nav onLogout={logout} /><p className="p-12 text-center text-sm text-gray-400">Loading folder...</p></main>;
   if (!folder) return <main className="min-h-screen bg-[#f8f9fc]"><Nav onLogout={logout} /><p className="p-12 text-center text-sm text-red-500">{error || "Folder not found."}</p></main>;
