@@ -65,7 +65,7 @@ function LoginPage() {
         setStatus(result.status);
         if (result.status === "approved") {
           clearInterval(timer);
-          navigate("/dashboard", { replace: true });
+          navigate("/home", { replace: true });
         }
       } catch (e) {
         setError(e.message);
@@ -288,7 +288,7 @@ function ProtectedRoute({ children }) {
     );
   return auth ? children : <Navigate to="/" replace />;
 }
-function Dashboard() {
+function HomePage() {
   const navigate = useNavigate();
   const logout = async () => {
     await api("/api/auth/logout", { method: "POST", body: "{}" });
@@ -303,16 +303,16 @@ function Dashboard() {
         </button>
       </div>
       <div className="dashboard-content">
-        <p className="eyebrow">PROTECTED AREA</p>
-        <h1>Teacher dashboard</h1>
+        <p className="eyebrow">TEACHER PORTAL</p>
+        <h1>Welcome home</h1>
         <p className="muted">
-          Your computer is authenticated with the registered owner passkey.
+          You have successfully signed in with your registered passkey. This is your home page.
         </p>
         <div className="dashboard-panel">
           <span className="check">✓</span>
           <div>
             <strong>Secure session active</strong>
-            <p>Authenticated through WebAuthn user verification.</p>
+            <p>Your secure teacher session is active.</p>
           </div>
         </div>
       </div>
@@ -327,13 +327,14 @@ export default function App() {
         <Route path="/mobile-auth" element={<MobileAuthenticationPage />} />
         <Route path="/enroll" element={<EnrollPage />} />
         <Route
-          path="/dashboard"
+          path="/home"
           element={
             <ProtectedRoute>
-              <Dashboard />
+              <HomePage />
             </ProtectedRoute>
           }
         />
+        <Route path="/dashboard" element={<Navigate to="/home" replace />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </BrowserRouter>
