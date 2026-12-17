@@ -321,10 +321,14 @@ export default function App() {
             </ProtectedRoute>
           }
         />
-        <Route path="/ssc" element={<ProtectedRoute><StandardsPage /></ProtectedRoute>} />
-        <Route path="/ssc/:standard" element={<ProtectedRoute><SubjectPage /></ProtectedRoute>} />
-        <Route path="/ssc/:standard/subject/:subject" element={<ProtectedRoute><StandardFoldersPage /></ProtectedRoute>} />
-        <Route path="/ssc/:standard/subject/:subject/folder/:folderId" element={<ProtectedRoute><FolderPage /></ProtectedRoute>} />
+        <Route path="/ssc" element={<ProtectedRoute><StandardsPage board="SSC" /></ProtectedRoute>} />
+        <Route path="/ssc/:standard" element={<ProtectedRoute><SubjectPage board="SSC" /></ProtectedRoute>} />
+        <Route path="/ssc/:standard/subject/:subject" element={<ProtectedRoute><StandardFoldersPage board="SSC" /></ProtectedRoute>} />
+        <Route path="/ssc/:standard/subject/:subject/folder/:folderId" element={<ProtectedRoute><FolderPage board="SSC" /></ProtectedRoute>} />
+        <Route path="/icse" element={<ProtectedRoute><StandardsPage board="ICSE" /></ProtectedRoute>} />
+        <Route path="/icse/:standard" element={<ProtectedRoute><SubjectPage board="ICSE" /></ProtectedRoute>} />
+        <Route path="/icse/:standard/subject/:subject" element={<ProtectedRoute><StandardFoldersPage board="ICSE" /></ProtectedRoute>} />
+        <Route path="/icse/:standard/subject/:subject/folder/:folderId" element={<ProtectedRoute><FolderPage board="ICSE" /></ProtectedRoute>} />
         <Route path="/dashboard" element={<Navigate to="/home" replace />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
