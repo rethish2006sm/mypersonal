@@ -13,7 +13,7 @@ export default function FolderPage() {
   const [url, setUrl] = useState("");
 
   useEffect(() => {
-    api(`/api/content/folders?board=SSC&standard=${standard}`)
+    api(`/api/content/folders?board=SSC&standard=${standard}&subject=${encodeURIComponent(subject || "Science 1")}`)
       .then((result) => setFolder((result.folders || []).find((item) => item.id === folderId) || null))
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
