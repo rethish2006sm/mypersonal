@@ -65,7 +65,7 @@ function LoginPage() {
         setStatus(result.status);
         if (result.status === "approved") {
           clearInterval(timer);
-          navigate("/home", { replace: true });
+          window.location.assign(result.completeUrl);
         }
       } catch (e) {
         setError(e.message);
