@@ -3,7 +3,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { Nav, api } from "./contentApi.jsx";
 
 export default function FolderPage() {
-  const { standard, folderId } = useParams();
+  const { standard, subject, folderId } = useParams();
   const navigate = useNavigate();
   const [folder, setFolder] = useState(null);
   const [loading, setLoading] = useState(true);

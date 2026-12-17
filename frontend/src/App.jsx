@@ -18,6 +18,7 @@ import Home from "./pages/Home";
 import StandardsPage from "./pages/StandardsPage";
 import StandardFoldersPage from "./pages/StandardFoldersPage";
 import FolderPage from "./pages/FolderPage";
+import SubjectPage from "./pages/SubjectPage";
 
 const API_URL = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '')
 const api = async (path, options = {}) => {
@@ -321,8 +322,9 @@ export default function App() {
           }
         />
         <Route path="/ssc" element={<ProtectedRoute><StandardsPage /></ProtectedRoute>} />
-        <Route path="/ssc/:standard" element={<ProtectedRoute><StandardFoldersPage /></ProtectedRoute>} />
-        <Route path="/ssc/:standard/folder/:folderId" element={<ProtectedRoute><FolderPage /></ProtectedRoute>} />
+        <Route path="/ssc/:standard" element={<ProtectedRoute><SubjectPage /></ProtectedRoute>} />
+        <Route path="/ssc/:standard/subject/:subject" element={<ProtectedRoute><StandardFoldersPage /></ProtectedRoute>} />
+        <Route path="/ssc/:standard/subject/:subject/folder/:folderId" element={<ProtectedRoute><FolderPage /></ProtectedRoute>} />
         <Route path="/dashboard" element={<Navigate to="/home" replace />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
