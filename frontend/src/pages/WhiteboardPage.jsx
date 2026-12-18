@@ -959,7 +959,6 @@ export default function WhiteboardPage() {
   };
 
   const clear = () => {
-    if (!window.confirm("Clear this page?")) return;
     const wasFullscreen = document.fullscreenElement === workspaceRef.current;
     if (actionRef.current) finishPointer();
     const page = getCurrentPage(dataRef.current);
