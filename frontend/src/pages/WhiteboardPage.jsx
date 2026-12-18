@@ -283,7 +283,7 @@ export default function WhiteboardPage() {
       const baseCtx = baseCanvas.getContext("2d");
       baseCtx.setTransform(ratio, 0, 0, ratio, 0, 0);
       baseCtx.clearRect(0, 0, PAGE_WIDTH, PAGE_HEIGHT);
-      baseCtx.fillStyle = "#fff";
+      baseCtx.fillStyle = "#000000";
       baseCtx.fillRect(0, 0, PAGE_WIDTH, PAGE_HEIGHT);
       for (let i = 0; i < list.length; i += 1) {
         if (i !== excludeIndex) drawObject(baseCtx, list[i]);
@@ -1356,7 +1356,7 @@ export default function WhiteboardPage() {
                   onPointerUp={finishPointer}
                   onPointerCancel={finishPointer}
                   onLostPointerCapture={finishPointer}
-                  className="h-auto w-full max-w-[1200px] touch-none rounded-lg bg-white shadow"
+                  className="h-auto w-full max-w-[1200px] touch-none rounded-lg bg-black shadow"
                 />
               </div>
 
