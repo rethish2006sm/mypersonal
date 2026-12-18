@@ -8,14 +8,7 @@ const SAVE_DELAY_MS = 600;
 const MAX_HISTORY = 60;
 const MIN_POINT_DISTANCE = 0.75;
 
-const colors = [
-  "#25283b",
-  "#ff7417",
-  "#e53935",
-  "#1976d2",
-  "#2e7d32",
-  "#8e44ad",
-];
+const colors = ["#000000", "#87ceeb", "#ffd700", "#22c55e", "#ec4899", "#ef4444", "#ffffff"];
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
 
@@ -238,6 +231,7 @@ export default function WhiteboardPage() {
   const [activeBoardId, setActiveBoardId] = useState(null);
   const [tool, setTool] = useState("pen");
   const [color, setColor] = useState(colors[0]);
+  const [palette, setPalette] = useState(colors);
   const [size, setSize] = useState(4);
   const [selected, setSelected] = useState(null);
   const [status, setStatus] = useState("Saved");
@@ -964,6 +958,7 @@ export default function WhiteboardPage() {
 
   const clear = () => {
     if (!window.confirm("Clear this page?")) return;
+    const wasFullscreen = document.fullscreenElement === workspaceRef.current;
     if (actionRef.current) finishPointer();
     const page = getCurrentPage(dataRef.current);
     if (!page || !page.objects.length) return;
@@ -971,6 +966,14 @@ export default function WhiteboardPage() {
     page.objects = [];
     updateSelected(null);
     commit(before);
+    if (wasFullscreen && document.fullscreenElement !== workspaceRef.current) {
+      workspaceRef.current?.requestFullscreen?.().catch(() => {});
+    }
+  };
+
+  const chooseColor = (nextColor) => {
+    setColor(nextColor);
+    setPalette((items) => items.includes(nextColor) ? items : [...items, nextColor].slice(-12));
   };
 
   const createBoard = async () => {
@@ -1303,7 +1306,7 @@ export default function WhiteboardPage() {
                 </ToolButton>
 
                 <div className="flex flex-wrap items-center justify-center gap-1 lg:mt-1">
-                  {colors.map((swatch) => (
+                  {palette.map((swatch) => (
                     <button
                       key={swatch}
                       type="button"
@@ -1313,7 +1316,9 @@ export default function WhiteboardPage() {
                       className={`h-5 w-5 rounded-full border-2 ${
                         color === swatch
                           ? "scale-110 border-[#ff7417]"
-                          : "border-transparent"
+                          : swatch === "#ffffff"
+                            ? "border-gray-300"
+                            : "border-transparent"
                       }`}
                       style={{ backgroundColor: swatch }}
                     />
@@ -1323,7 +1328,7 @@ export default function WhiteboardPage() {
                 <input
                   type="color"
                   value={color}
-                  onChange={(event) => setColor(event.target.value)}
+                  onChange={(event) => chooseColor(event.target.value)}
                   className="h-9 w-9 cursor-pointer rounded-lg border-0 p-0"
                   title="Custom color"
                 />
