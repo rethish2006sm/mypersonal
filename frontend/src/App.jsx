@@ -38,6 +38,8 @@ function LoginPage() {
   const [qr, setQr] = useState(null);
   const [status, setStatus] = useState("starting");
   const [error, setError] = useState("");
+  const [enrollmentAvailable, setEnrollmentAvailable] = useState(false);
+  useEffect(() => { api("/api/auth/enrollment-status").then((result) => setEnrollmentAvailable(!result.enrolled)).catch(() => {}); }, []);
   const createQr = async () => {
     try {
       setError("");
@@ -116,9 +118,7 @@ function LoginPage() {
             Generate new QR
           </button>
         )}
-        <Link className="quiet-link" to="/enroll">
-          Owner enrollment
-        </Link>
+        {enrollmentAvailable && <Link className="quiet-link" to="/enroll">Owner enrollment</Link>}
       </section>
     </main>
   );
