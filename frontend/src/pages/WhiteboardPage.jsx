@@ -1337,6 +1337,9 @@ export default function WhiteboardPage() {
                   title={`Brush size: ${size}px`}
                 />
               </div>
+              <button type="button" onClick={clear} className="whiteboard-fullscreen-clear hidden" title="Clear current page">
+                Clear page
+              </button>
 
               <div className="whiteboard-canvas-shell flex h-full min-h-[calc(100vh-230px)] w-full items-start justify-center overflow-auto rounded-2xl border border-gray-200 bg-gray-100 p-3 shadow-sm">
                 <canvas
