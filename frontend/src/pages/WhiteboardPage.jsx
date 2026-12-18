@@ -1230,7 +1230,7 @@ export default function WhiteboardPage() {
             </div>
 
             <div ref={workspaceRef} className="whiteboard-workspace relative min-h-[calc(100vh-230px)] overflow-hidden rounded-2xl bg-gray-100 p-0 [&:fullscreen]:min-h-screen [&:fullscreen]:rounded-none">
-              <div className="absolute left-4 top-4 z-20 flex max-w-[calc(100%-2rem)] flex-wrap items-center gap-2 rounded-2xl border border-gray-100/80 bg-white/95 p-2 shadow-xl backdrop-blur-sm lg:w-16 lg:flex-col">
+              <div className="whiteboard-tools absolute left-4 top-4 z-20 flex max-w-[calc(100%-2rem)] flex-wrap items-center gap-2 rounded-2xl border border-gray-100/80 bg-white/95 p-2 shadow-xl backdrop-blur-sm lg:w-16 lg:flex-col">
                 <ToolButton
                   active={tool === "pen"}
                   title="Pen"
