@@ -126,7 +126,13 @@ const drawStrokePath = (ctx, points) => {
   if (!points.length) return;
   if (points.length === 1) {
     ctx.beginPath();
-    ctx.arc(points[0].x, points[0].y, Math.max(0.5, ctx.lineWidth / 2), 0, Math.PI * 2);
+    ctx.arc(
+      points[0].x,
+      points[0].y,
+      Math.max(0.5, ctx.lineWidth / 2),
+      0,
+      Math.PI * 2,
+    );
     ctx.fill();
     return;
   }
@@ -545,7 +551,13 @@ export default function WhiteboardPage() {
 
       renderFrame();
     },
-    [finishPointer, flushBoardSave, renderFrame, syncHistoryFlags, updateSelected],
+    [
+      finishPointer,
+      flushBoardSave,
+      renderFrame,
+      syncHistoryFlags,
+      updateSelected,
+    ],
   );
 
   const undo = useCallback(() => {
@@ -623,7 +635,10 @@ export default function WhiteboardPage() {
     mountedRef.current = true;
     const timers = saveTimersRef.current;
     const onBeforeUnload = (event) => {
-      if (pendingSavesRef.current.size > 0 || savingBoardsRef.current.size > 0) {
+      if (
+        pendingSavesRef.current.size > 0 ||
+        savingBoardsRef.current.size > 0
+      ) {
         event.preventDefault();
         event.returnValue = "";
       }
@@ -884,7 +899,10 @@ export default function WhiteboardPage() {
       for (const e of events) {
         const pt = pointFromEvent(e);
         const last = pts[pts.length - 1];
-        if (!last || Math.hypot(pt.x - last.x, pt.y - last.y) >= MIN_POINT_DISTANCE) {
+        if (
+          !last ||
+          Math.hypot(pt.x - last.x, pt.y - last.y) >= MIN_POINT_DISTANCE
+        ) {
           pts.push(pt);
         }
       }
@@ -1013,7 +1031,9 @@ export default function WhiteboardPage() {
       pendingSavesRef.current.delete(current.id);
       inFlightDataRef.current.delete(current.id);
 
-      const remaining = boardsRef.current.filter((item) => item.id !== current.id);
+      const remaining = boardsRef.current.filter(
+        (item) => item.id !== current.id,
+      );
       setBoards(remaining);
       setError("");
 
@@ -1192,8 +1212,8 @@ export default function WhiteboardPage() {
               </span>
             </div>
 
-            <div className="flex min-h-[calc(100vh-230px)] flex-col gap-3 lg:flex-row">
-              <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-gray-100 bg-white p-2 shadow-sm lg:w-16 lg:flex-col">
+            <div className="relative min-h-[calc(100vh-230px)] overflow-hidden rounded-2xl">
+              <div className="absolute left-4 top-4 z-20 flex max-w-[calc(100%-2rem)] flex-wrap items-center gap-2 rounded-2xl border border-gray-100/80 bg-white/95 p-2 shadow-xl backdrop-blur-sm lg:w-16 lg:flex-col">
                 <ToolButton
                   active={tool === "pen"}
                   title="Pen"
@@ -1287,7 +1307,7 @@ export default function WhiteboardPage() {
                 />
               </div>
 
-              <div className="flex flex-1 items-start justify-center overflow-auto rounded-2xl border border-gray-200 bg-gray-100 p-3 shadow-sm">
+              <div className="flex h-full min-h-[calc(100vh-230px)] w-full items-start justify-center overflow-auto rounded-2xl border border-gray-200 bg-gray-100 p-3 shadow-sm">
                 <canvas
                   ref={canvasRef}
                   width={PAGE_WIDTH}
@@ -1301,7 +1321,7 @@ export default function WhiteboardPage() {
                 />
               </div>
 
-              <aside className="w-full rounded-2xl border border-gray-100 bg-white p-3 shadow-sm lg:w-52">
+              <aside className="absolute right-4 top-4 z-20 hidden w-52 rounded-2xl border border-gray-100/80 bg-white/95 p-3 shadow-xl backdrop-blur-sm lg:block">
                 <p className="px-2 text-xs font-black uppercase tracking-widest text-gray-400">
                   My boards
                 </p>
@@ -1361,7 +1381,9 @@ function ToolButton({ active, title, onClick, children }) {
       aria-label={title}
       aria-pressed={active}
       className={`grid h-10 w-10 place-items-center rounded-xl text-lg font-bold ${
-        active ? "bg-orange-100 text-[#ff7417]" : "text-gray-500 hover:bg-gray-50"
+        active
+          ? "bg-orange-100 text-[#ff7417]"
+          : "text-gray-500 hover:bg-gray-50"
       }`}
     >
       {children}
