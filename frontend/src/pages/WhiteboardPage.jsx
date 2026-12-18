@@ -295,6 +295,8 @@ export default function WhiteboardPage() {
     const ctx = canvas.getContext("2d");
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     ctx.clearRect(0, 0, PAGE_WIDTH, PAGE_HEIGHT);
+    ctx.fillStyle = "#000000";
+    ctx.fillRect(0, 0, PAGE_WIDTH, PAGE_HEIGHT);
     ctx.drawImage(baseCanvas, 0, 0, PAGE_WIDTH, PAGE_HEIGHT);
 
     if (excludeIndex !== null && list[excludeIndex]) {
@@ -1346,7 +1348,7 @@ export default function WhiteboardPage() {
                 Clear page
               </button>
 
-              <div className="whiteboard-canvas-shell flex h-full min-h-[calc(100vh-230px)] w-full items-start justify-center overflow-auto rounded-2xl border border-gray-200 bg-gray-100 p-3 shadow-sm">
+              <div className="whiteboard-canvas-shell flex h-full min-h-[calc(100vh-230px)] w-full items-start justify-center overflow-auto rounded-2xl border border-gray-200 bg-black p-3 shadow-sm">
                 <canvas
                   ref={canvasRef}
                   width={PAGE_WIDTH}
