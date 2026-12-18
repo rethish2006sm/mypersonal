@@ -212,6 +212,7 @@ export default function WhiteboardPage() {
   const navigate = useNavigate();
 
   const canvasRef = useRef(null);
+  const workspaceRef = useRef(null);
   const baseCanvasRef = useRef(null);
   const baseDirtyRef = useRef(true);
   const baseExcludedRef = useRef(null);
@@ -245,6 +246,7 @@ export default function WhiteboardPage() {
   const [pageCount, setPageCount] = useState(1);
   const [canUndo, setCanUndo] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
 
   boardsRef.current = boards;
   const board = boards.find((item) => item.id === activeBoardId) || null;
@@ -1064,6 +1066,21 @@ export default function WhiteboardPage() {
     navigate("/", { replace: true });
   };
 
+  useEffect(() => {
+    const handleFullscreenChange = () => setIsFullscreen(document.fullscreenElement === workspaceRef.current);
+    document.addEventListener("fullscreenchange", handleFullscreenChange);
+    return () => document.removeEventListener("fullscreenchange", handleFullscreenChange);
+  }, []);
+
+  const toggleFullscreen = async () => {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await workspaceRef.current?.requestFullscreen();
+    } catch (e) {
+      setError(e.message || "Fullscreen is not available");
+    }
+  };
+
   return (
     <main className="min-h-screen bg-[#f8f9fc]">
       <Nav onLogout={logout} />
@@ -1212,7 +1229,7 @@ export default function WhiteboardPage() {
               </span>
             </div>
 
-            <div className="relative min-h-[calc(100vh-230px)] overflow-hidden rounded-2xl">
+            <div ref={workspaceRef} className="whiteboard-workspace relative min-h-[calc(100vh-230px)] overflow-hidden rounded-2xl bg-gray-100 p-0 [&:fullscreen]:min-h-screen [&:fullscreen]:rounded-none">
               <div className="absolute left-4 top-4 z-20 flex max-w-[calc(100%-2rem)] flex-wrap items-center gap-2 rounded-2xl border border-gray-100/80 bg-white/95 p-2 shadow-xl backdrop-blur-sm lg:w-16 lg:flex-col">
                 <ToolButton
                   active={tool === "pen"}
@@ -1270,6 +1287,13 @@ export default function WhiteboardPage() {
                 >
                   T
                 </ToolButton>
+                <ToolButton
+                  active={isFullscreen}
+                  title={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
+                  onClick={toggleFullscreen}
+                >
+                  {isFullscreen ? "⤢" : "⛶"}
+                </ToolButton>
 
                 <div className="flex flex-wrap items-center justify-center gap-1 lg:mt-1">
                   {colors.map((swatch) => (
@@ -1307,7 +1331,7 @@ export default function WhiteboardPage() {
                 />
               </div>
 
-              <div className="flex h-full min-h-[calc(100vh-230px)] w-full items-start justify-center overflow-auto rounded-2xl border border-gray-200 bg-gray-100 p-3 shadow-sm">
+              <div className="whiteboard-canvas-shell flex h-full min-h-[calc(100vh-230px)] w-full items-start justify-center overflow-auto rounded-2xl border border-gray-200 bg-gray-100 p-3 shadow-sm">
                 <canvas
                   ref={canvasRef}
                   width={PAGE_WIDTH}
