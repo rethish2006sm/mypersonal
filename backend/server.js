@@ -22,6 +22,7 @@ if (!process.env.MONGODB_URI || !process.env.OWNER_ENROLLMENT_SECRET || !process
 app.set('trust proxy', 1); app.use(express.json({ limit: '2mb' })); app.use(cookieParser());
 app.use((req, res, next) => { const requestOrigin = req.headers.origin; if (requestOrigin === ORIGIN) { res.setHeader('Access-Control-Allow-Origin', requestOrigin); res.setHeader('Access-Control-Allow-Credentials', 'true'); res.setHeader('Access-Control-Allow-Headers', 'Content-Type'); res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PATCH,DELETE,OPTIONS'); } if (req.method === 'OPTIONS') return res.sendStatus(204); next(); });
 app.use((req, res, next) => { res.setHeader('Cache-Control', 'no-store'); res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('X-Frame-Options', 'DENY'); res.setHeader('Referrer-Policy', 'no-referrer'); next(); });
+app.get('/api/health', (req, res) => res.json({ status: 'ok' }));
 const authLimiter = rateLimit({ windowMs: 60 * 1000, limit: 120, standardHeaders: true, legacyHeaders: false });
 const authWriteLimiter = rateLimit({ windowMs: 60 * 1000, limit: 30, standardHeaders: true, legacyHeaders: false });
 app.use('/api/auth', authLimiter);
