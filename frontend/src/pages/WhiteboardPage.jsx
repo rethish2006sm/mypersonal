@@ -4,9 +4,9 @@ import { api, Nav } from "./contentApi.jsx";
 
 const PAGE_WIDTH = 1200;
 const PAGE_HEIGHT = 750;
+const SAVE_DELAY_MS = 600;
 const MAX_HISTORY = 60;
-const SAVE_DEBOUNCE_MS = 700;
-const MIN_POINT_DIST = 0.75;
+const MIN_POINT_DISTANCE = 0.75;
 
 const colors = [
   "#25283b",
@@ -20,33 +20,27 @@ const colors = [
 const clone = (value) => JSON.parse(JSON.stringify(value));
 
 const newPage = (number) => ({
-  id: `page-${Date.now()}-${number}-${Math.random().toString(36).slice(2, 6)}`,
+  id: `page-${Date.now()}-${Math.random().toString(36).slice(2, 6)}-${number}`,
   name: `Page ${number}`,
   objects: [],
 });
 
 const blankData = () => ({ version: 2, activePage: 0, pages: [newPage(1)] });
 
-const normalizeData = (raw) => {
-  let data = raw;
-  if (typeof raw === "string") {
-    try {
-      data = JSON.parse(raw);
-    } catch {
-      data = null;
-    }
-  }
+const normalizeData = (data) => {
   if (Array.isArray(data?.pages) && data.pages.length) {
-    const pages = data.pages.map((page, index) => ({
-      id: page?.id || `page-${index + 1}`,
-      name: page?.name || `Page ${index + 1}`,
-      objects: Array.isArray(page?.objects) ? clone(page.objects) : [],
-    }));
-    const rawIndex = Number(data.activePage);
-    const activePage = Number.isFinite(rawIndex)
-      ? Math.max(0, Math.min(Math.floor(rawIndex), pages.length - 1))
-      : 0;
-    return { version: 2, activePage, pages };
+    return {
+      version: 2,
+      activePage: Math.max(
+        0,
+        Math.min(data.activePage || 0, data.pages.length - 1),
+      ),
+      pages: data.pages.map((page, index) => ({
+        id: page?.id || `page-${index + 1}`,
+        name: page?.name || `Page ${index + 1}`,
+        objects: Array.isArray(page?.objects) ? clone(page.objects) : [],
+      })),
+    };
   }
   return {
     version: 2,
@@ -60,214 +54,178 @@ const normalizeData = (raw) => {
   };
 };
 
-const pointToSegmentDistance = (px, py, x1, y1, x2, y2) => {
-  const dx = x2 - x1;
-  const dy = y2 - y1;
+const getCurrentPage = (data) => data.pages[data.activePage] || data.pages[0];
+const getObjects = (data) => getCurrentPage(data)?.objects || [];
+const makeSnapshot = (data) =>
+  JSON.stringify({ activePage: data.activePage, pages: data.pages });
+
+const distToSegment = (point, a, b) => {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
   const lenSq = dx * dx + dy * dy;
-  if (lenSq === 0) return Math.hypot(px - x1, py - y1);
-  const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lenSq));
-  return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+  if (lenSq === 0) return Math.hypot(point.x - a.x, point.y - a.y);
+  const t = Math.max(
+    0,
+    Math.min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / lenSq),
+  );
+  return Math.hypot(point.x - (a.x + t * dx), point.y - (a.y + t * dy));
 };
 
-const getTextWidth = (ctx, object) => {
-  if (!ctx || typeof object.text !== "string") return 80;
-  ctx.save();
-  ctx.font = `${object.size || 24}px sans-serif`;
-  const width = ctx.measureText(object.text).width;
-  ctx.restore();
-  return Math.max(12, width);
-};
-
-const getObjectBounds = (ctx, object) => {
+const getObjectBounds = (object, ctx) => {
   if (!object) return null;
   if (object.type === "stroke") {
-    if (!Array.isArray(object.points) || !object.points.length) return null;
+    const pts = Array.isArray(object.points) ? object.points : [];
+    if (!pts.length) return null;
     let left = Infinity;
     let top = Infinity;
     let right = -Infinity;
     let bottom = -Infinity;
-    for (let i = 0; i < object.points.length; i += 1) {
-      const p = object.points[i];
+    for (let i = 0; i < pts.length; i += 1) {
+      const p = pts[i];
       if (p.x < left) left = p.x;
       if (p.y < top) top = p.y;
       if (p.x > right) right = p.x;
       if (p.y > bottom) bottom = p.y;
     }
-    return { left, top, right, bottom };
+    const pad = (object.width || 4) / 2;
+    return {
+      left: left - pad,
+      top: top - pad,
+      right: right + pad,
+      bottom: bottom + pad,
+    };
   }
   if (object.type === "text") {
     const fontSize = object.size || 24;
-    const width = getTextWidth(ctx, object);
+    let textWidth = (object.text?.length || 1) * fontSize * 0.55;
+    if (ctx) {
+      ctx.save();
+      ctx.font = `${fontSize}px sans-serif`;
+      textWidth = Math.max(ctx.measureText(object.text || "").width, 12);
+      ctx.restore();
+    }
     return {
       left: object.x,
-      top: object.y - fontSize * 0.9,
-      right: object.x + width,
-      bottom: object.y + fontSize * 0.25,
+      top: object.y - fontSize * 0.85,
+      right: object.x + textWidth,
+      bottom: object.y + fontSize * 0.2,
     };
   }
-  const w = object.w ?? 0;
-  const h = object.h ?? 0;
+  const x2 = object.x + (object.w || 0);
+  const y2 = object.y + (object.h || 0);
+  const pad = (object.width || 4) / 2;
   return {
-    left: Math.min(object.x, object.x + w),
-    top: Math.min(object.y, object.y + h),
-    right: Math.max(object.x, object.x + w),
-    bottom: Math.max(object.y, object.y + h),
+    left: Math.min(object.x, x2) - pad,
+    top: Math.min(object.y, y2) - pad,
+    right: Math.max(object.x, x2) + pad,
+    bottom: Math.max(object.y, y2) + pad,
   };
 };
 
-const hitTestObject = (ctx, object, point) => {
-  if (!object) return false;
-  if (object.type === "stroke") {
-    const pts = object.points;
-    if (!Array.isArray(pts) || !pts.length) return false;
-    const threshold = Math.max(10, (object.width || 4) / 2 + 6);
-    if (pts.length === 1) {
-      return Math.hypot(point.x - pts[0].x, point.y - pts[0].y) <= threshold;
-    }
-    for (let i = 0; i < pts.length - 1; i += 1) {
-      const dist = pointToSegmentDistance(
-        point.x,
-        point.y,
-        pts[i].x,
-        pts[i].y,
-        pts[i + 1].x,
-        pts[i + 1].y,
-      );
-      if (dist <= threshold) return true;
-    }
-    return false;
+const drawStrokePath = (ctx, points) => {
+  if (!points.length) return;
+  if (points.length === 1) {
+    ctx.beginPath();
+    ctx.arc(points[0].x, points[0].y, Math.max(0.5, ctx.lineWidth / 2), 0, Math.PI * 2);
+    ctx.fill();
+    return;
   }
-  if (object.type === "line") {
-    const threshold = Math.max(10, (object.width || 4) / 2 + 6);
-    return (
-      pointToSegmentDistance(
-        point.x,
-        point.y,
-        object.x,
-        object.y,
-        object.x + (object.w ?? 0),
-        object.y + (object.h ?? 0),
-      ) <= threshold
-    );
+  ctx.beginPath();
+  ctx.moveTo(points[0].x, points[0].y);
+  if (points.length === 2) {
+    ctx.lineTo(points[1].x, points[1].y);
+    ctx.stroke();
+    return;
   }
-  if (object.type === "circle") {
-    const w = object.w ?? 0;
-    const h = object.h ?? 0;
-    const cx = object.x + w / 2;
-    const cy = object.y + h / 2;
-    const rx = Math.abs(w / 2) + 8;
-    const ry = Math.abs(h / 2) + 8;
-    const nx = (point.x - cx) / rx;
-    const ny = (point.y - cy) / ry;
-    return nx * nx + ny * ny <= 1;
+  for (let i = 1; i < points.length - 1; i += 1) {
+    const midX = (points[i].x + points[i + 1].x) / 2;
+    const midY = (points[i].y + points[i + 1].y) / 2;
+    ctx.quadraticCurveTo(points[i].x, points[i].y, midX, midY);
   }
-  const box = getObjectBounds(ctx, object);
-  if (!box) return false;
-  const pad = 8;
-  return (
-    point.x >= box.left - pad &&
-    point.x <= box.right + pad &&
-    point.y >= box.top - pad &&
-    point.y <= box.bottom + pad
-  );
+  const last = points[points.length - 1];
+  ctx.lineTo(last.x, last.y);
+  ctx.stroke();
 };
 
 const drawObject = (ctx, object) => {
   if (!object) return;
   ctx.save();
-  const width = object.width || 4;
-  ctx.strokeStyle = object.color || "#25283b";
-  ctx.fillStyle = object.color || "#25283b";
-  ctx.lineWidth = width;
+  ctx.strokeStyle = object.color || colors[0];
+  ctx.fillStyle = object.color || colors[0];
+  ctx.lineWidth = object.width || 4;
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
   ctx.globalAlpha = object.opacity ?? 1;
 
   if (object.type === "stroke") {
-    const pts = object.points;
-    if (Array.isArray(pts) && pts.length > 0) {
-      if (pts.length === 1) {
-        ctx.beginPath();
-        ctx.arc(pts[0].x, pts[0].y, Math.max(0.5, width / 2), 0, Math.PI * 2);
-        ctx.fill();
-      } else if (pts.length === 2) {
-        ctx.beginPath();
-        ctx.moveTo(pts[0].x, pts[0].y);
-        ctx.lineTo(pts[1].x, pts[1].y);
-        ctx.stroke();
-      } else {
-        ctx.beginPath();
-        ctx.moveTo(pts[0].x, pts[0].y);
-        for (let i = 1; i < pts.length - 1; i += 1) {
-          const midX = (pts[i].x + pts[i + 1].x) / 2;
-          const midY = (pts[i].y + pts[i + 1].y) / 2;
-          ctx.quadraticCurveTo(pts[i].x, pts[i].y, midX, midY);
-        }
-        const last = pts[pts.length - 1];
-        ctx.lineTo(last.x, last.y);
-        ctx.stroke();
-      }
+    if (Array.isArray(object.points) && object.points.length) {
+      drawStrokePath(ctx, object.points);
     }
   } else if (object.type === "line") {
     ctx.beginPath();
     ctx.moveTo(object.x, object.y);
-    ctx.lineTo(object.x + (object.w ?? 0), object.y + (object.h ?? 0));
+    ctx.lineTo(object.x + (object.w || 0), object.y + (object.h || 0));
     ctx.stroke();
   } else if (object.type === "rect") {
-    ctx.strokeRect(object.x, object.y, object.w ?? 0, object.h ?? 0);
+    ctx.strokeRect(object.x, object.y, object.w || 0, object.h || 0);
   } else if (object.type === "circle") {
-    const w = object.w ?? 0;
-    const h = object.h ?? 0;
-    if (Math.abs(w) > 0 || Math.abs(h) > 0) {
-      ctx.beginPath();
-      ctx.ellipse(
-        object.x + w / 2,
-        object.y + h / 2,
-        Math.abs(w / 2),
-        Math.abs(h / 2),
-        0,
-        0,
-        Math.PI * 2,
-      );
-      ctx.stroke();
-    }
-  } else if (object.type === "text" && typeof object.text === "string") {
+    const w = object.w || 0;
+    const h = object.h || 0;
+    ctx.beginPath();
+    ctx.ellipse(
+      object.x + w / 2,
+      object.y + h / 2,
+      Math.abs(w / 2),
+      Math.abs(h / 2),
+      0,
+      0,
+      Math.PI * 2,
+    );
+    ctx.stroke();
+  } else if (object.type === "text") {
     ctx.font = `${object.size || 24}px sans-serif`;
-    ctx.textBaseline = "alphabetic";
-    ctx.fillText(object.text, object.x, object.y);
+    ctx.fillText(object.text || "", object.x, object.y);
   }
 
   ctx.restore();
 };
 
-const getCursorForTool = (tool) => {
-  if (tool === "select") return "cursor-move";
-  if (tool === "text") return "cursor-text";
-  if (tool === "delete") return "cursor-pointer";
-  return "cursor-crosshair";
+const ensureCanvasSize = (canvas) => {
+  const ratio = Math.min(window.devicePixelRatio || 1, 3);
+  const targetWidth = Math.round(PAGE_WIDTH * ratio);
+  const targetHeight = Math.round(PAGE_HEIGHT * ratio);
+  if (canvas.width !== targetWidth || canvas.height !== targetHeight) {
+    canvas.width = targetWidth;
+    canvas.height = targetHeight;
+    return { ratio, resized: true };
+  }
+  return { ratio, resized: false };
 };
 
 export default function WhiteboardPage() {
   const navigate = useNavigate();
 
   const canvasRef = useRef(null);
+  const baseCanvasRef = useRef(null);
+  const baseDirtyRef = useRef(true);
+  const baseExcludedRef = useRef(null);
+
+  const boardsRef = useRef([]);
+  const boardRef = useRef(null);
   const dataRef = useRef(blankData());
-  const boardIdRef = useRef(null);
+  const selectedRef = useRef(null);
   const actionRef = useRef(null);
   const draftRef = useRef(null);
   const historyRef = useRef([]);
   const redoRef = useRef([]);
-  const selectedRef = useRef(null);
-  const rafRef = useRef(null);
-  const saveTimerRef = useRef(null);
-  const mountedRef = useRef(true);
 
-  // Per-board save queue so saves never overwrite newer edits or leak across boards
-  const dirtyBoardRef = useRef(null);
-  const latestDataRef = useRef(new Map());
+  const mountedRef = useRef(true);
+  const saveTimersRef = useRef(new Map());
   const pendingSavesRef = useRef(new Map());
-  const inFlightRef = useRef(new Set());
-  const deletedIdsRef = useRef(new Set());
+  const inFlightDataRef = useRef(new Map());
+  const savingBoardsRef = useRef(new Set());
+  const deletedBoardIdsRef = useRef(new Set());
+  const revRef = useRef(0);
 
   const [boards, setBoards] = useState([]);
   const [activeBoardId, setActiveBoardId] = useState(null);
@@ -282,298 +240,358 @@ export default function WhiteboardPage() {
   const [canUndo, setCanUndo] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
 
+  boardsRef.current = boards;
   const board = boards.find((item) => item.id === activeBoardId) || null;
 
-  const getActivePage = () => {
-    const pages = dataRef.current.pages;
-    const safeIndex = Math.max(
-      0,
-      Math.min(dataRef.current.activePage || 0, pages.length - 1),
-    );
-    dataRef.current.activePage = safeIndex;
-    return pages[safeIndex];
+  const getBaseCanvas = () => {
+    if (!baseCanvasRef.current) {
+      baseCanvasRef.current = document.createElement("canvas");
+    }
+    return baseCanvasRef.current;
   };
 
-  const getObjects = () => getActivePage()?.objects || [];
-
-  const setSelectedState = useCallback((value) => {
-    selectedRef.current = value;
-    setSelected(value);
-  }, []);
-
-  const syncMetaUI = useCallback(() => {
-    setPageIndex(dataRef.current.activePage);
-    setPageCount(dataRef.current.pages.length);
+  const syncHistoryFlags = useCallback(() => {
     setCanUndo(historyRef.current.length > 0);
     setCanRedo(redoRef.current.length > 0);
   }, []);
 
-  const drawNow = useCallback(() => {
+  const updateSelected = useCallback((index) => {
+    selectedRef.current = index;
+    setSelected(index);
+  }, []);
+
+  const renderFrame = useCallback(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const ratio = window.devicePixelRatio || 1;
-    const targetW = Math.round(PAGE_WIDTH * ratio);
-    const targetH = Math.round(PAGE_HEIGHT * ratio);
-    if (canvas.width !== targetW || canvas.height !== targetH) {
-      canvas.width = targetW;
-      canvas.height = targetH;
+
+    const { ratio, resized } = ensureCanvasSize(canvas);
+    const baseCanvas = getBaseCanvas();
+    const baseResize = ensureCanvasSize(baseCanvas);
+
+    const list = getObjects(dataRef.current);
+    const excludeIndex =
+      actionRef.current?.kind === "move" ? actionRef.current.index : null;
+
+    if (
+      resized ||
+      baseResize.resized ||
+      baseDirtyRef.current ||
+      baseExcludedRef.current !== excludeIndex
+    ) {
+      const baseCtx = baseCanvas.getContext("2d");
+      baseCtx.setTransform(ratio, 0, 0, ratio, 0, 0);
+      baseCtx.clearRect(0, 0, PAGE_WIDTH, PAGE_HEIGHT);
+      baseCtx.fillStyle = "#fff";
+      baseCtx.fillRect(0, 0, PAGE_WIDTH, PAGE_HEIGHT);
+      for (let i = 0; i < list.length; i += 1) {
+        if (i !== excludeIndex) drawObject(baseCtx, list[i]);
+      }
+      baseDirtyRef.current = false;
+      baseExcludedRef.current = excludeIndex;
     }
+
     const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, 0, PAGE_WIDTH, PAGE_HEIGHT);
+    ctx.clearRect(0, 0, PAGE_WIDTH, PAGE_HEIGHT);
+    ctx.drawImage(baseCanvas, 0, 0, PAGE_WIDTH, PAGE_HEIGHT);
 
-    const list = getObjects();
-    for (let i = 0; i < list.length; i += 1) {
-      drawObject(ctx, list[i]);
+    if (excludeIndex !== null && list[excludeIndex]) {
+      drawObject(ctx, list[excludeIndex]);
     }
     if (draftRef.current) {
       drawObject(ctx, draftRef.current);
     }
 
-    const sel = selectedRef.current;
-    if (sel !== null && list[sel]) {
-      const object = list[sel];
-      const box = getObjectBounds(ctx, object);
+    const activeSel = selectedRef.current;
+    if (activeSel !== null && list[activeSel]) {
+      const box = getObjectBounds(list[activeSel], ctx);
       if (box) {
-        const pad =
-          object.type === "text" ? 6 : Math.max(6, (object.width || 4) / 2 + 4);
         ctx.save();
         ctx.strokeStyle = "#ff7417";
         ctx.setLineDash([6, 5]);
         ctx.lineWidth = 2;
         ctx.strokeRect(
-          box.left - pad,
-          box.top - pad,
-          box.right - box.left + pad * 2,
-          box.bottom - box.top + pad * 2,
+          box.left - 8,
+          box.top - 8,
+          box.right - box.left + 16,
+          box.bottom - box.top + 16,
         );
         ctx.restore();
       }
     }
   }, []);
 
-  const scheduleDraw = useCallback(() => {
-    if (rafRef.current !== null) return;
-    rafRef.current = window.requestAnimationFrame(() => {
-      rafRef.current = null;
-      drawNow();
-    });
-  }, [drawNow]);
+  const runSaveForBoard = useCallback(async (boardId) => {
+    if (!boardId || deletedBoardIdsRef.current.has(boardId)) return;
+    if (savingBoardsRef.current.has(boardId)) return;
 
-  const runSaveQueue = useCallback(async (id) => {
-    if (inFlightRef.current.has(id) || deletedIdsRef.current.has(id)) return;
-    const payload = pendingSavesRef.current.get(id);
-    if (!payload) return;
+    const entry = pendingSavesRef.current.get(boardId);
+    if (!entry) return;
 
-    pendingSavesRef.current.delete(id);
-    inFlightRef.current.add(id);
+    pendingSavesRef.current.delete(boardId);
+    savingBoardsRef.current.add(boardId);
+    inFlightDataRef.current.set(boardId, entry.data);
 
+    if (mountedRef.current && boardRef.current?.id === boardId) {
+      setStatus("Saving...");
+    }
+
+    let succeeded = false;
     try {
-      const result = await api(`/api/whiteboards/${id}`, {
+      const result = await api(`/api/whiteboards/${boardId}`, {
         method: "PATCH",
-        body: JSON.stringify({ data: payload }),
+        body: JSON.stringify({ data: entry.data }),
       });
-      if (deletedIdsRef.current.has(id)) return;
-      if (mountedRef.current) {
+      succeeded = true;
+
+      if (!deletedBoardIdsRef.current.has(boardId) && mountedRef.current) {
+        const hasNewer = pendingSavesRef.current.has(boardId);
         setBoards((items) =>
-          items.map((item) =>
-            item.id === id
-              ? {
-                  ...item,
-                  ...result.whiteboard,
-                  data: latestDataRef.current.get(id) || payload,
-                }
-              : item,
-          ),
+          items.map((item) => {
+            if (item.id !== boardId) return item;
+            return hasNewer
+              ? { ...result.whiteboard, data: item.data }
+              : result.whiteboard;
+          }),
         );
-        const hasMoreWork =
-          pendingSavesRef.current.has(id) || dirtyBoardRef.current === id;
-        if (boardIdRef.current === id && !hasMoreWork) {
+        if (boardRef.current?.id === boardId && !hasNewer) {
           setStatus("Saved");
+          setError("");
         }
       }
     } catch (e) {
-      if (deletedIdsRef.current.has(id)) return;
-      if (!pendingSavesRef.current.has(id)) {
-        pendingSavesRef.current.set(id, payload);
+      if (
+        !deletedBoardIdsRef.current.has(boardId) &&
+        !pendingSavesRef.current.has(boardId)
+      ) {
+        pendingSavesRef.current.set(boardId, entry);
       }
-      if (mountedRef.current && boardIdRef.current === id) {
+      if (mountedRef.current && boardRef.current?.id === boardId) {
         setStatus("Save failed");
-        setError(e.message || "Failed to save whiteboard.");
+        setError(e.message || "Could not save whiteboard");
       }
-      return;
     } finally {
-      inFlightRef.current.delete(id);
-    }
+      savingBoardsRef.current.delete(boardId);
+      inFlightDataRef.current.delete(boardId);
 
-    if (pendingSavesRef.current.has(id) && !deletedIdsRef.current.has(id)) {
-      runSaveQueue(id);
+      // Drain edits queued while the previous request was in flight
+      if (
+        succeeded &&
+        !deletedBoardIdsRef.current.has(boardId) &&
+        pendingSavesRef.current.has(boardId) &&
+        !saveTimersRef.current.has(boardId)
+      ) {
+        runSaveForBoard(boardId);
+      }
     }
   }, []);
 
-  const flushBoard = useCallback(
-    (id) => {
-      if (!id || deletedIdsRef.current.has(id)) return;
-      if (id === dirtyBoardRef.current) {
-        clearTimeout(saveTimerRef.current);
-        saveTimerRef.current = null;
-        const snapshotData = clone(dataRef.current);
-        latestDataRef.current.set(id, snapshotData);
-        pendingSavesRef.current.set(id, snapshotData);
-        dirtyBoardRef.current = null;
+  const flushBoardSave = useCallback(
+    (boardId) => {
+      if (!boardId || deletedBoardIdsRef.current.has(boardId)) return;
+      const timer = saveTimersRef.current.get(boardId);
+      if (timer) {
+        clearTimeout(timer);
+        saveTimersRef.current.delete(boardId);
       }
-      if (pendingSavesRef.current.has(id)) {
-        if (mountedRef.current && boardIdRef.current === id) {
-          setStatus("Saving...");
-          setError("");
-        }
-        runSaveQueue(id);
+      if (pendingSavesRef.current.has(boardId)) {
+        runSaveForBoard(boardId);
       }
     },
-    [runSaveQueue],
+    [runSaveForBoard],
   );
 
   const scheduleSave = useCallback(() => {
-    const id = boardIdRef.current;
-    if (!id || deletedIdsRef.current.has(id)) return;
-    dirtyBoardRef.current = id;
+    const current = boardRef.current;
+    if (!current || deletedBoardIdsRef.current.has(current.id)) return;
+
+    const boardId = current.id;
+    const snapshot = clone(dataRef.current);
+    const rev = (revRef.current += 1);
+
+    pendingSavesRef.current.set(boardId, { data: snapshot, rev });
     setStatus("Saving...");
-    clearTimeout(saveTimerRef.current);
-    saveTimerRef.current = setTimeout(() => {
-      saveTimerRef.current = null;
-      flushBoard(id);
-    }, SAVE_DEBOUNCE_MS);
-  }, [flushBoard]);
 
-  const activateBoard = useCallback(
-    (nextBoard) => {
-      if (!nextBoard) {
-        if (boardIdRef.current) flushBoard(boardIdRef.current);
-        boardIdRef.current = null;
-        dataRef.current = blankData();
-        historyRef.current = [];
-        redoRef.current = [];
-        actionRef.current = null;
-        draftRef.current = null;
-        setActiveBoardId(null);
-        setSelectedState(null);
-        setStatus("Saved");
-        syncMetaUI();
-        return;
-      }
-      if (nextBoard.id === boardIdRef.current) return;
+    const existingTimer = saveTimersRef.current.get(boardId);
+    if (existingTimer) clearTimeout(existingTimer);
 
-      if (boardIdRef.current) {
-        flushBoard(boardIdRef.current);
-      }
-
-      const cached = latestDataRef.current.get(nextBoard.id);
-      const data = normalizeData(cached || nextBoard.data);
-      latestDataRef.current.set(nextBoard.id, data);
-
-      boardIdRef.current = nextBoard.id;
-      dataRef.current = clone(data);
-      historyRef.current = [];
-      redoRef.current = [];
-      actionRef.current = null;
-      draftRef.current = null;
-
-      setActiveBoardId(nextBoard.id);
-      setSelectedState(null);
-      setError("");
-      if (inFlightRef.current.has(nextBoard.id)) {
-        setStatus("Saving...");
-      } else if (pendingSavesRef.current.has(nextBoard.id)) {
-        setStatus("Save failed");
-      } else {
-        setStatus("Saved");
-      }
-      syncMetaUI();
-      scheduleDraw();
-    },
-    [flushBoard, setSelectedState, syncMetaUI, scheduleDraw],
-  );
-
-  const snapshot = () =>
-    JSON.stringify({
-      activePage: dataRef.current.activePage,
-      pages: dataRef.current.pages,
-    });
-
-  const restoreSnapshot = useCallback((raw) => {
-    const parsed = JSON.parse(raw);
-    const pages =
-      Array.isArray(parsed?.pages) && parsed.pages.length
-        ? parsed.pages
-        : [newPage(1)];
-    const activePage = Math.max(
-      0,
-      Math.min(Number(parsed?.activePage) || 0, pages.length - 1),
-    );
-    dataRef.current = { version: 2, activePage, pages };
-  }, []);
+    const timerId = setTimeout(() => {
+      saveTimersRef.current.delete(boardId);
+      runSaveForBoard(boardId);
+    }, SAVE_DELAY_MS);
+    saveTimersRef.current.set(boardId, timerId);
+  }, [runSaveForBoard]);
 
   const commit = useCallback(
     (before) => {
-      const after = snapshot();
-      if (before && before === after) {
-        scheduleDraw();
+      const after = makeSnapshot(dataRef.current);
+      if (before && before !== after) {
+        historyRef.current.push(before);
+        if (historyRef.current.length > MAX_HISTORY) historyRef.current.shift();
+        redoRef.current = [];
+        syncHistoryFlags();
+        scheduleSave();
+      }
+      baseDirtyRef.current = true;
+      renderFrame();
+    },
+    [renderFrame, scheduleSave, syncHistoryFlags],
+  );
+
+  const restoreSnapshot = useCallback(
+    (raw) => {
+      const parsed = JSON.parse(raw);
+      const pages =
+        Array.isArray(parsed.pages) && parsed.pages.length
+          ? parsed.pages
+          : [newPage(1)];
+      const activePage = Math.max(
+        0,
+        Math.min(parsed.activePage || 0, pages.length - 1),
+      );
+      dataRef.current = { version: 2, activePage, pages };
+      setPageIndex(activePage);
+      setPageCount(pages.length);
+      updateSelected(null);
+      baseDirtyRef.current = true;
+      scheduleSave();
+      renderFrame();
+    },
+    [renderFrame, scheduleSave, updateSelected],
+  );
+
+  const finishPointer = useCallback(
+    (event) => {
+      const action = actionRef.current;
+      if (!action) return;
+      if (
+        event?.pointerId != null &&
+        action.pointerId != null &&
+        event.pointerId !== action.pointerId
+      ) {
         return;
       }
-      if (before) {
-        historyRef.current.push(before);
-        if (historyRef.current.length > MAX_HISTORY) {
-          historyRef.current.shift();
+
+      actionRef.current = null;
+
+      if (
+        action.pointerId != null &&
+        canvasRef.current?.hasPointerCapture?.(action.pointerId)
+      ) {
+        try {
+          canvasRef.current.releasePointerCapture(action.pointerId);
+        } catch {
+          // Ignore if capture was already released
         }
       }
-      redoRef.current = [];
-      syncMetaUI();
-      scheduleSave();
-      scheduleDraw();
+
+      if (action.kind === "draw" && draftRef.current) {
+        const draft = draftRef.current;
+        const shouldKeep =
+          draft.type === "stroke"
+            ? draft.points.length >= 1
+            : Math.abs(draft.w) + Math.abs(draft.h) > 2;
+        if (shouldKeep) getObjects(dataRef.current).push(draft);
+        draftRef.current = null;
+        commit(action.before);
+      } else if (action.kind === "move") {
+        commit(action.before);
+      } else if (action.kind === "delete") {
+        if (action.deletedAny) commit(action.before);
+        else {
+          baseDirtyRef.current = true;
+          renderFrame();
+        }
+      }
     },
-    [syncMetaUI, scheduleSave, scheduleDraw],
+    [commit, renderFrame],
+  );
+
+  const openBoard = useCallback(
+    (nextBoard, { flushCurrent = true } = {}) => {
+      if (!nextBoard) return;
+      if (boardRef.current?.id === nextBoard.id) return;
+
+      if (actionRef.current) finishPointer();
+      if (flushCurrent && boardRef.current) {
+        flushBoardSave(boardRef.current.id);
+      }
+
+      // Preserve unsaved/in-flight edits if switching back quickly
+      const latestData =
+        pendingSavesRef.current.get(nextBoard.id)?.data ||
+        inFlightDataRef.current.get(nextBoard.id) ||
+        nextBoard.data;
+
+      const normalized = normalizeData(latestData);
+      boardRef.current = nextBoard;
+      dataRef.current = normalized;
+      historyRef.current = [];
+      redoRef.current = [];
+      syncHistoryFlags();
+      updateSelected(null);
+      draftRef.current = null;
+      baseDirtyRef.current = true;
+
+      setActiveBoardId(nextBoard.id);
+      setPageIndex(normalized.activePage);
+      setPageCount(normalized.pages.length);
+
+      if (pendingSavesRef.current.has(nextBoard.id)) {
+        setStatus("Saving...");
+      } else {
+        setStatus("Saved");
+      }
+
+      renderFrame();
+    },
+    [finishPointer, flushBoardSave, renderFrame, syncHistoryFlags, updateSelected],
   );
 
   const undo = useCallback(() => {
+    if (actionRef.current) finishPointer();
     if (!historyRef.current.length) return;
-    actionRef.current = null;
-    draftRef.current = null;
-    redoRef.current.push(snapshot());
-    restoreSnapshot(historyRef.current.pop());
-    setSelectedState(null);
-    syncMetaUI();
-    scheduleSave();
-    scheduleDraw();
-  }, [restoreSnapshot, setSelectedState, syncMetaUI, scheduleSave, scheduleDraw]);
+    redoRef.current.push(makeSnapshot(dataRef.current));
+    const previous = historyRef.current.pop();
+    syncHistoryFlags();
+    restoreSnapshot(previous);
+  }, [finishPointer, restoreSnapshot, syncHistoryFlags]);
 
   const redo = useCallback(() => {
+    if (actionRef.current) finishPointer();
     if (!redoRef.current.length) return;
-    actionRef.current = null;
-    draftRef.current = null;
-    historyRef.current.push(snapshot());
-    restoreSnapshot(redoRef.current.pop());
-    setSelectedState(null);
-    syncMetaUI();
-    scheduleSave();
-    scheduleDraw();
-  }, [restoreSnapshot, setSelectedState, syncMetaUI, scheduleSave, scheduleDraw]);
+    historyRef.current.push(makeSnapshot(dataRef.current));
+    const next = redoRef.current.pop();
+    syncHistoryFlags();
+    restoreSnapshot(next);
+  }, [finishPointer, restoreSnapshot, syncHistoryFlags]);
 
   const deleteSelected = useCallback(() => {
-    const sel = selectedRef.current;
-    if (sel === null) return;
-    const list = getObjects();
-    if (!list[sel]) {
-      setSelectedState(null);
+    const index = selectedRef.current;
+    if (index === null) return;
+    const list = getObjects(dataRef.current);
+    if (!list[index]) {
+      updateSelected(null);
+      renderFrame();
       return;
     }
-    const before = snapshot();
-    list.splice(sel, 1);
-    setSelectedState(null);
+    const before = makeSnapshot(dataRef.current);
+    list.splice(index, 1);
+    updateSelected(null);
     commit(before);
-  }, [commit, setSelectedState]);
+  }, [commit, renderFrame, updateSelected]);
+
+  const selectTool = useCallback(
+    (nextTool) => {
+      if (actionRef.current) finishPointer();
+      setTool(nextTool);
+      if (nextTool !== "select" && selectedRef.current !== null) {
+        updateSelected(null);
+        renderFrame();
+      }
+    },
+    [finishPointer, renderFrame, updateSelected],
+  );
 
   // Initial load
   useEffect(() => {
@@ -583,75 +601,29 @@ export default function WhiteboardPage() {
         if (cancelled) return;
         const list = result.whiteboards || [];
         setBoards(list);
-        if (list[0]) activateBoard(list[0]);
+        if (list[0]) openBoard(list[0], { flushCurrent: false });
       })
       .catch((e) => {
-        if (!cancelled) setError(e.message || "Failed to load whiteboards.");
+        if (!cancelled) setError(e.message || "Could not load whiteboards");
       });
     return () => {
       cancelled = true;
     };
-  }, [activateBoard]);
+  }, [openBoard]);
 
-  // Draw after the canvas mounts when switching from empty state to a board
+  // Draw immediately when switching from empty state -> first board (canvas mounts)
   useEffect(() => {
-    if (activeBoardId) {
-      drawNow();
-    }
-  }, [activeBoardId, drawNow]);
+    if (!activeBoardId) return;
+    baseDirtyRef.current = true;
+    renderFrame();
+  }, [activeBoardId, renderFrame]);
 
-  // Redraw cleanly if DPR/viewport changes
-  useEffect(() => {
-    const onResize = () => scheduleDraw();
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, [scheduleDraw]);
-
-  // Keyboard shortcuts (registered once)
-  useEffect(() => {
-    const onKey = (event) => {
-      const tag = document.activeElement?.tagName;
-      const isEditable =
-        tag === "INPUT" ||
-        tag === "TEXTAREA" ||
-        tag === "SELECT" ||
-        document.activeElement?.isContentEditable;
-      if (isEditable) return;
-
-      const key = event.key.toLowerCase();
-      const mod = event.ctrlKey || event.metaKey;
-
-      if (mod && key === "z") {
-        event.preventDefault();
-        if (event.shiftKey) redo();
-        else undo();
-      } else if (mod && key === "y") {
-        event.preventDefault();
-        redo();
-      } else if (
-        (event.key === "Delete" || event.key === "Backspace") &&
-        selectedRef.current !== null
-      ) {
-        event.preventDefault();
-        deleteSelected();
-      } else if (event.key === "Escape" && selectedRef.current !== null) {
-        setSelectedState(null);
-        scheduleDraw();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [undo, redo, deleteSelected, setSelectedState, scheduleDraw]);
-
-  // Warn before closing tab with unsaved changes, and flush pending save on unmount
+  // Flush unsaved edits on unmount and warn on tab close
   useEffect(() => {
     mountedRef.current = true;
+    const timers = saveTimersRef.current;
     const onBeforeUnload = (event) => {
-      if (
-        dirtyBoardRef.current ||
-        pendingSavesRef.current.size > 0 ||
-        inFlightRef.current.size > 0
-      ) {
+      if (pendingSavesRef.current.size > 0 || savingBoardsRef.current.size > 0) {
         event.preventDefault();
         event.returnValue = "";
       }
@@ -660,23 +632,59 @@ export default function WhiteboardPage() {
     return () => {
       mountedRef.current = false;
       window.removeEventListener("beforeunload", onBeforeUnload);
-      if (rafRef.current !== null) {
-        window.cancelAnimationFrame(rafRef.current);
-        rafRef.current = null;
+      timers.forEach((timerId, boardId) => {
+        clearTimeout(timerId);
+        runSaveForBoard(boardId);
+      });
+      timers.clear();
+    };
+  }, [runSaveForBoard]);
+
+  // Keyboard shortcuts
+  useEffect(() => {
+    const onKey = (event) => {
+      const target = event.target;
+      const isTyping =
+        target?.tagName === "INPUT" ||
+        target?.tagName === "TEXTAREA" ||
+        target?.tagName === "SELECT" ||
+        target?.isContentEditable;
+      if (isTyping) return;
+
+      if (event.key === "Escape" && selectedRef.current !== null) {
+        updateSelected(null);
+        renderFrame();
+        return;
       }
-      clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = null;
-      if (dirtyBoardRef.current) {
-        flushBoard(dirtyBoardRef.current);
+
+      if (
+        (event.key === "Delete" || event.key === "Backspace") &&
+        selectedRef.current !== null
+      ) {
+        event.preventDefault();
+        deleteSelected();
+        return;
+      }
+
+      const mod = event.ctrlKey || event.metaKey;
+      const key = event.key.toLowerCase();
+      if (mod && key === "z") {
+        event.preventDefault();
+        if (event.shiftKey) redo();
+        else undo();
+      } else if (mod && key === "y") {
+        event.preventDefault();
+        redo();
       }
     };
-  }, [flushBoard]);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [deleteSelected, redo, renderFrame, undo, updateSelected]);
 
   const pointFromEvent = (event) => {
     const canvas = canvasRef.current;
-    if (!canvas) return null;
     const rect = canvas.getBoundingClientRect();
-    if (!rect.width || !rect.height) return null;
+    if (!rect.width || !rect.height) return { x: 0, y: 0 };
     return {
       x: ((event.clientX - rect.left) * PAGE_WIDTH) / rect.width,
       y: ((event.clientY - rect.top) * PAGE_HEIGHT) / rect.height,
@@ -684,28 +692,110 @@ export default function WhiteboardPage() {
   };
 
   const hitTest = (point) => {
-    const ctx = canvasRef.current?.getContext("2d");
-    const list = getObjects();
+    const list = getObjects(dataRef.current);
+    const ctx = canvasRef.current ? canvasRef.current.getContext("2d") : null;
+
     for (let index = list.length - 1; index >= 0; index -= 1) {
-      if (hitTestObject(ctx, list[index], point)) return index;
+      const object = list[index];
+      if (!object) continue;
+
+      if (object.type === "stroke") {
+        const pts = Array.isArray(object.points) ? object.points : [];
+        if (!pts.length) continue;
+        const threshold = Math.max(10, (object.width || 4) / 2 + 8);
+        if (pts.length === 1) {
+          if (Math.hypot(pts[0].x - point.x, pts[0].y - point.y) <= threshold) {
+            return index;
+          }
+        } else {
+          for (let i = 0; i < pts.length - 1; i += 1) {
+            if (distToSegment(point, pts[i], pts[i + 1]) <= threshold) {
+              return index;
+            }
+          }
+        }
+      } else if (object.type === "line") {
+        const threshold = Math.max(10, (object.width || 4) / 2 + 8);
+        const start = { x: object.x, y: object.y };
+        const end = {
+          x: object.x + (object.w || 0),
+          y: object.y + (object.h || 0),
+        };
+        if (distToSegment(point, start, end) <= threshold) return index;
+      } else {
+        const box = getObjectBounds(object, ctx);
+        if (
+          box &&
+          point.x >= box.left - 8 &&
+          point.x <= box.right + 8 &&
+          point.y >= box.top - 8 &&
+          point.y <= box.bottom + 8
+        ) {
+          return index;
+        }
+      }
     }
     return null;
   };
 
+  const capturePointer = (element, pointerId) => {
+    try {
+      element.setPointerCapture(pointerId);
+    } catch {
+      // Ignore if pointer cannot be captured
+    }
+  };
+
   const pointerDown = (event) => {
-    if (!boardIdRef.current) return;
-    // Ignore right/middle mouse clicks and extra fingers while drawing
+    if (!boardRef.current) return;
     if (event.pointerType === "mouse" && event.button !== 0) return;
-    if (actionRef.current) return;
+    if (actionRef.current) return; // Ignore secondary touches/palm while active
 
     const point = pointFromEvent(event);
-    if (!point) return;
+
+    if (tool === "select") {
+      const index = hitTest(point);
+      updateSelected(index);
+      if (index !== null) {
+        capturePointer(event.currentTarget, event.pointerId);
+        actionRef.current = {
+          kind: "move",
+          pointerId: event.pointerId,
+          index,
+          last: point,
+          before: makeSnapshot(dataRef.current),
+        };
+      }
+      renderFrame();
+      return;
+    }
+
+    if (tool === "delete") {
+      const before = makeSnapshot(dataRef.current);
+      const index = hitTest(point);
+      let deletedAny = false;
+      if (index !== null) {
+        getObjects(dataRef.current).splice(index, 1);
+        updateSelected(null);
+        deletedAny = true;
+        baseDirtyRef.current = true;
+        renderFrame();
+      }
+      capturePointer(event.currentTarget, event.pointerId);
+      actionRef.current = {
+        kind: "delete",
+        pointerId: event.pointerId,
+        before,
+        deletedAny,
+      };
+      return;
+    }
 
     if (tool === "text") {
       const text = window.prompt("Text to add");
       if (text?.trim()) {
-        const before = snapshot();
-        getObjects().push({
+        const before = makeSnapshot(dataRef.current);
+        getObjects(dataRef.current).push({
           type: "text",
           x: point.x,
           y: point.y,
@@ -718,47 +808,20 @@ export default function WhiteboardPage() {
       return;
     }
 
-    if (tool === "delete") {
-      const index = hitTest(point);
-      if (index !== null) {
-        const before = snapshot();
-        getObjects().splice(index, 1);
-        setSelectedState(null);
-        commit(before);
-      }
-      return;
-    }
-
-    if (tool === "select") {
-      const index = hitTest(point);
-      setSelectedState(index);
-      scheduleDraw();
-      if (index !== null) {
-        event.currentTarget.setPointerCapture(event.pointerId);
-        actionRef.current = {
-          kind: "move",
-          pointerId: event.pointerId,
-          index,
-          last: point,
-          before: snapshot(),
-        };
-      }
-      return;
-    }
-
-    event.currentTarget.setPointerCapture(event.pointerId);
+    capturePointer(event.currentTarget, event.pointerId);
     actionRef.current = {
       kind: "draw",
       pointerId: event.pointerId,
       start: point,
-      before: snapshot(),
+      before: makeSnapshot(dataRef.current),
     };
+
     if (tool === "pen" || tool === "highlighter") {
       draftRef.current = {
         type: "stroke",
         points: [point],
         color,
-        width: size,
+        width: tool === "highlighter" ? Math.max(10, size * 3) : size,
         opacity: tool === "highlighter" ? 0.25 : 1,
       };
     } else {
@@ -772,7 +835,7 @@ export default function WhiteboardPage() {
         width: size,
       };
     }
-    scheduleDraw();
+    renderFrame();
   };
 
   const pointerMove = (event) => {
@@ -781,148 +844,119 @@ export default function WhiteboardPage() {
 
     if (action.kind === "move") {
       const point = pointFromEvent(event);
-      if (!point) return;
-      const object = getObjects()[action.index];
+      const object = getObjects(dataRef.current)[action.index];
       if (!object) return;
       const dx = point.x - action.last.x;
       const dy = point.y - action.last.y;
       if (object.type === "stroke" && Array.isArray(object.points)) {
-        for (let i = 0; i < object.points.length; i += 1) {
-          object.points[i].x += dx;
-          object.points[i].y += dy;
-        }
+        object.points.forEach((item) => {
+          item.x += dx;
+          item.y += dy;
+        });
       } else {
         object.x += dx;
         object.y += dy;
       }
       action.last = point;
-      scheduleDraw();
+      renderFrame();
       return;
     }
 
-    const draft = draftRef.current;
-    if (!draft) return;
+    if (action.kind === "delete") {
+      const point = pointFromEvent(event);
+      const index = hitTest(point);
+      if (index !== null) {
+        getObjects(dataRef.current).splice(index, 1);
+        action.deletedAny = true;
+        baseDirtyRef.current = true;
+        renderFrame();
+      }
+      return;
+    }
 
-    if (draft.type === "stroke") {
-      const coalesced =
+    if (draftRef.current?.type === "stroke") {
+      const rawEvents =
         typeof event.getCoalescedEvents === "function"
           ? event.getCoalescedEvents()
-          : null;
-      const events = coalesced?.length ? coalesced : [event];
-      let added = false;
-      for (let i = 0; i < events.length; i += 1) {
-        const pt = pointFromEvent(events[i]);
-        if (!pt) continue;
-        const prev = draft.points[draft.points.length - 1];
-        if (!prev || Math.hypot(pt.x - prev.x, pt.y - prev.y) >= MIN_POINT_DIST) {
-          draft.points.push(pt);
-          added = true;
+          : [];
+      const events = rawEvents.length ? rawEvents : [event];
+      const pts = draftRef.current.points;
+      for (const e of events) {
+        const pt = pointFromEvent(e);
+        const last = pts[pts.length - 1];
+        if (!last || Math.hypot(pt.x - last.x, pt.y - last.y) >= MIN_POINT_DISTANCE) {
+          pts.push(pt);
         }
       }
-      if (added) scheduleDraw();
-    } else {
+    } else if (draftRef.current) {
       const point = pointFromEvent(event);
-      if (!point) return;
-      draft.w = point.x - action.start.x;
-      draft.h = point.y - action.start.y;
-      scheduleDraw();
+      draftRef.current.w = point.x - action.start.x;
+      draftRef.current.h = point.y - action.start.y;
     }
-  };
-
-  const finishPointer = (event) => {
-    const action = actionRef.current;
-    if (!action || event.pointerId !== action.pointerId) return;
-    actionRef.current = null;
-
-    try {
-      if (event.currentTarget?.hasPointerCapture?.(event.pointerId)) {
-        event.currentTarget.releasePointerCapture(event.pointerId);
-      }
-    } catch {
-      // Ignore release errors when pointer capture was already lost
-    }
-
-    if (action.kind === "draw" && draftRef.current) {
-      const draft = draftRef.current;
-      draftRef.current = null;
-      const isValid =
-        draft.type === "stroke"
-          ? draft.points.length >= 1
-          : Math.hypot(draft.w, draft.h) > 2;
-      if (isValid) {
-        getObjects().push(draft);
-        commit(action.before);
-      } else {
-        scheduleDraw();
-      }
-    } else if (action.kind === "move") {
-      commit(action.before);
-    }
-  };
-
-  const changeTool = (nextTool) => {
-    setTool(nextTool);
-    if (nextTool !== "select" && selectedRef.current !== null) {
-      setSelectedState(null);
-      scheduleDraw();
-    }
+    renderFrame();
   };
 
   const goToPage = (nextIndex) => {
-    const pages = dataRef.current.pages;
-    if (!pages.length) return;
-    const clamped = Math.max(0, Math.min(nextIndex, pages.length - 1));
+    if (!boardRef.current) return;
+    if (actionRef.current) finishPointer();
+    const clamped = Math.max(
+      0,
+      Math.min(nextIndex, dataRef.current.pages.length - 1),
+    );
     if (clamped === dataRef.current.activePage) return;
-    actionRef.current = null;
-    draftRef.current = null;
     dataRef.current.activePage = clamped;
-    setSelectedState(null);
-    syncMetaUI();
+    setPageIndex(clamped);
+    updateSelected(null);
+    baseDirtyRef.current = true;
     scheduleSave();
-    scheduleDraw();
+    renderFrame();
   };
 
   const addPage = () => {
-    actionRef.current = null;
-    draftRef.current = null;
-    const before = snapshot();
+    if (actionRef.current) finishPointer();
+    const before = makeSnapshot(dataRef.current);
     dataRef.current.pages.push(newPage(dataRef.current.pages.length + 1));
-    dataRef.current.activePage = dataRef.current.pages.length - 1;
-    setSelectedState(null);
+    const nextIndex = dataRef.current.pages.length - 1;
+    dataRef.current.activePage = nextIndex;
+    setPageIndex(nextIndex);
+    setPageCount(dataRef.current.pages.length);
+    updateSelected(null);
     commit(before);
   };
 
   const removePage = () => {
     if (dataRef.current.pages.length <= 1) return;
     if (!window.confirm("Delete this page?")) return;
-    actionRef.current = null;
-    draftRef.current = null;
-    const before = snapshot();
-    dataRef.current.pages.splice(dataRef.current.activePage, 1);
-    dataRef.current.activePage = Math.max(
+    if (actionRef.current) finishPointer();
+    const before = makeSnapshot(dataRef.current);
+    const currentIdx = dataRef.current.activePage;
+    dataRef.current.pages.splice(currentIdx, 1);
+    const nextIndex = Math.max(
       0,
-      Math.min(dataRef.current.activePage, dataRef.current.pages.length - 1),
+      Math.min(currentIdx - 1, dataRef.current.pages.length - 1),
     );
-    setSelectedState(null);
+    dataRef.current.activePage = nextIndex;
+    setPageIndex(nextIndex);
+    setPageCount(dataRef.current.pages.length);
+    updateSelected(null);
     commit(before);
   };
 
-  const clearPage = () => {
-    const page = getActivePage();
-    if (!page || !page.objects.length) return;
+  const clear = () => {
     if (!window.confirm("Clear this page?")) return;
-    actionRef.current = null;
-    draftRef.current = null;
-    const before = snapshot();
+    if (actionRef.current) finishPointer();
+    const page = getCurrentPage(dataRef.current);
+    if (!page || !page.objects.length) return;
+    const before = makeSnapshot(dataRef.current);
     page.objects = [];
-    setSelectedState(null);
+    updateSelected(null);
     commit(before);
   };
 
   const createBoard = async () => {
     const title = window.prompt(
       "Whiteboard name",
-      `Whiteboard ${boards.length + 1}`,
+      `Whiteboard ${boardsRef.current.length + 1}`,
     );
     if (!title?.trim()) return;
     try {
@@ -931,66 +965,79 @@ export default function WhiteboardPage() {
         body: JSON.stringify({ title: title.trim() }),
       });
       setBoards((items) => [result.whiteboard, ...items]);
-      activateBoard(result.whiteboard);
+      setError("");
+      openBoard(result.whiteboard);
     } catch (e) {
-      setError(e.message || "Failed to create whiteboard.");
+      setError(e.message || "Could not create whiteboard");
     }
   };
 
   const rename = async () => {
-    if (!board) return;
-    const targetId = board.id;
-    const title = window.prompt("Rename whiteboard", board.title);
-    if (!title?.trim() || title.trim() === board.title) return;
+    const current = boardRef.current;
+    if (!current) return;
+    const title = window.prompt("Rename whiteboard", current.title);
+    if (!title?.trim() || title.trim() === current.title) return;
     try {
-      const result = await api(`/api/whiteboards/${targetId}`, {
+      const result = await api(`/api/whiteboards/${current.id}`, {
         method: "PATCH",
         body: JSON.stringify({ title: title.trim() }),
       });
+      boardRef.current = { ...current, title: result.whiteboard.title };
+      const hasLocalEdits =
+        pendingSavesRef.current.has(current.id) ||
+        inFlightDataRef.current.has(current.id);
       setBoards((items) =>
-        items.map((item) =>
-          item.id === targetId
-            ? {
-                ...item,
-                ...result.whiteboard,
-                data: latestDataRef.current.get(targetId) || item.data,
-              }
-            : item,
-        ),
+        items.map((item) => {
+          if (item.id !== current.id) return item;
+          return hasLocalEdits
+            ? { ...result.whiteboard, data: item.data }
+            : result.whiteboard;
+        }),
       );
+      setError("");
     } catch (e) {
-      setError(e.message || "Failed to rename whiteboard.");
+      setError(e.message || "Could not rename whiteboard");
     }
   };
 
   const removeBoard = async () => {
-    if (!board) return;
-    const targetId = board.id;
-    if (!window.confirm(`Delete "${board.title}"?`)) return;
-
-    // Cancel pending saves for this board before deleting it
-    if (dirtyBoardRef.current === targetId) {
-      clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = null;
-      dirtyBoardRef.current = null;
-    }
-    pendingSavesRef.current.delete(targetId);
-    latestDataRef.current.delete(targetId);
-    deletedIdsRef.current.add(targetId);
-
+    const current = boardRef.current;
+    if (!current) return;
+    if (!window.confirm(`Delete "${current.title}"?`)) return;
     try {
-      await api(`/api/whiteboards/${targetId}`, { method: "DELETE" });
-      const remaining = boards.filter((item) => item.id !== targetId);
+      await api(`/api/whiteboards/${current.id}`, { method: "DELETE" });
+      deletedBoardIdsRef.current.add(current.id);
+      const timer = saveTimersRef.current.get(current.id);
+      if (timer) clearTimeout(timer);
+      saveTimersRef.current.delete(current.id);
+      pendingSavesRef.current.delete(current.id);
+      inFlightDataRef.current.delete(current.id);
+
+      const remaining = boardsRef.current.filter((item) => item.id !== current.id);
       setBoards(remaining);
-      activateBoard(remaining[0] || null);
+      setError("");
+
+      if (remaining[0]) {
+        openBoard(remaining[0], { flushCurrent: false });
+      } else {
+        boardRef.current = null;
+        dataRef.current = blankData();
+        historyRef.current = [];
+        redoRef.current = [];
+        syncHistoryFlags();
+        updateSelected(null);
+        setActiveBoardId(null);
+        setPageIndex(0);
+        setPageCount(1);
+        setStatus("Saved");
+      }
     } catch (e) {
-      deletedIdsRef.current.delete(targetId);
-      setError(e.message || "Failed to delete whiteboard.");
+      setError(e.message || "Could not delete whiteboard");
     }
   };
 
   const logout = async () => {
-    if (boardIdRef.current) flushBoard(boardIdRef.current);
+    if (boardRef.current) flushBoardSave(boardRef.current.id);
     await api("/api/auth/logout", { method: "POST", body: "{}" }).catch(
       () => {},
     );
@@ -1004,10 +1051,7 @@ export default function WhiteboardPage() {
         <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-gray-100 bg-white p-3 shadow-sm">
           <button
             type="button"
-            onClick={() => {
-              if (boardIdRef.current) flushBoard(boardIdRef.current);
-              navigate("/home");
-            }}
+            onClick={() => navigate("/home")}
             className="rounded-xl px-3 py-2 text-sm font-bold text-gray-500 hover:bg-orange-50"
           >
             ← Back
@@ -1018,25 +1062,34 @@ export default function WhiteboardPage() {
                 type="button"
                 onClick={rename}
                 className="max-w-[220px] truncate rounded-xl px-3 py-2 text-left font-black hover:bg-orange-50"
+                title="Rename whiteboard"
               >
                 ✎ {board.title}
               </button>
-              {status === "Save failed" ? (
+              <span
+                className={`text-xs ${
+                  status === "Save failed"
+                    ? "font-bold text-red-500"
+                    : "text-gray-400"
+                }`}
+              >
+                {status}
+              </span>
+              {status === "Save failed" && (
                 <button
                   type="button"
-                  onClick={() => flushBoard(board.id)}
+                  onClick={() => runSaveForBoard(board.id)}
                   className="rounded-lg bg-red-50 px-2 py-1 text-xs font-bold text-red-600 hover:bg-red-100"
                 >
-                  Save failed · Retry
+                  Retry
                 </button>
-              ) : (
-                <span className="text-xs text-gray-400">{status}</span>
               )}
               <button
                 type="button"
                 onClick={undo}
                 disabled={!canUndo}
-                className="tool-btn disabled:cursor-not-allowed disabled:opacity-40"
+                className="tool-btn disabled:opacity-40"
+                title="Undo (Ctrl+Z)"
               >
                 ↶ Undo
               </button>
@@ -1044,7 +1097,8 @@ export default function WhiteboardPage() {
                 type="button"
                 onClick={redo}
                 disabled={!canRedo}
-                className="tool-btn disabled:cursor-not-allowed disabled:opacity-40"
+                className="tool-btn disabled:opacity-40"
+                title="Redo (Ctrl+Y / Ctrl+Shift+Z)"
               >
                 ↷ Redo
               </button>
@@ -1053,13 +1107,14 @@ export default function WhiteboardPage() {
                   type="button"
                   onClick={deleteSelected}
                   className="tool-btn text-red-500"
+                  title="Delete selected item (Delete)"
                 >
-                  Delete selected
+                  Delete item
                 </button>
               )}
               <button
                 type="button"
-                onClick={clearPage}
+                onClick={clear}
                 className="tool-btn text-red-500"
               >
                 Clear page
@@ -1083,7 +1138,8 @@ export default function WhiteboardPage() {
             <button
               type="button"
               onClick={() => setError("")}
-              className="ml-3 font-bold hover:opacity-70"
+              className="ml-4 font-bold text-red-500 hover:text-red-700"
+              aria-label="Dismiss error"
             >
               ×
             </button>
@@ -1098,7 +1154,8 @@ export default function WhiteboardPage() {
                   type="button"
                   onClick={() => goToPage(pageIndex - 1)}
                   disabled={pageIndex === 0}
-                  className="page-btn disabled:cursor-not-allowed disabled:opacity-40"
+                  className="page-btn disabled:opacity-40"
+                  aria-label="Previous page"
                 >
                   ←
                 </button>
@@ -1109,7 +1166,8 @@ export default function WhiteboardPage() {
                   type="button"
                   onClick={() => goToPage(pageIndex + 1)}
                   disabled={pageIndex >= pageCount - 1}
-                  className="page-btn disabled:cursor-not-allowed disabled:opacity-40"
+                  className="page-btn disabled:opacity-40"
+                  aria-label="Next page"
                 >
                   →
                 </button>
@@ -1124,7 +1182,7 @@ export default function WhiteboardPage() {
                   type="button"
                   onClick={removePage}
                   disabled={pageCount <= 1}
-                  className="page-btn text-red-500 disabled:cursor-not-allowed disabled:opacity-40"
+                  className="page-btn text-red-500 disabled:opacity-40"
                 >
                   Delete page
                 </button>
@@ -1137,93 +1195,95 @@ export default function WhiteboardPage() {
             <div className="flex min-h-[calc(100vh-230px)] flex-col gap-3 lg:flex-row">
               <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-gray-100 bg-white p-2 shadow-sm lg:w-16 lg:flex-col">
                 <ToolButton
-                  title="Pen"
                   active={tool === "pen"}
-                  onClick={() => changeTool("pen")}
+                  title="Pen"
+                  onClick={() => selectTool("pen")}
                 >
                   ✎
                 </ToolButton>
                 <ToolButton
-                  title="Highlighter"
                   active={tool === "highlighter"}
-                  onClick={() => changeTool("highlighter")}
+                  title="Highlighter"
+                  onClick={() => selectTool("highlighter")}
                 >
                   ▰
                 </ToolButton>
                 <ToolButton
-                  title="Select & Move"
                   active={tool === "select"}
-                  onClick={() => changeTool("select")}
+                  title="Select / Move"
+                  onClick={() => selectTool("select")}
                 >
                   ⌖
                 </ToolButton>
                 <ToolButton
-                  title="Delete Item"
                   active={tool === "delete"}
-                  onClick={() => changeTool("delete")}
+                  title="Erase object (click or drag)"
+                  onClick={() => selectTool("delete")}
                 >
                   ⌫
                 </ToolButton>
                 <ToolButton
-                  title="Line"
                   active={tool === "line"}
-                  onClick={() => changeTool("line")}
+                  title="Line"
+                  onClick={() => selectTool("line")}
                 >
                   ╱
                 </ToolButton>
                 <ToolButton
-                  title="Rectangle"
                   active={tool === "rect"}
-                  onClick={() => changeTool("rect")}
+                  title="Rectangle"
+                  onClick={() => selectTool("rect")}
                 >
                   □
                 </ToolButton>
                 <ToolButton
-                  title="Ellipse"
                   active={tool === "circle"}
-                  onClick={() => changeTool("circle")}
+                  title="Ellipse"
+                  onClick={() => selectTool("circle")}
                 >
                   ○
                 </ToolButton>
                 <ToolButton
-                  title="Text"
                   active={tool === "text"}
-                  onClick={() => changeTool("text")}
+                  title="Text"
+                  onClick={() => selectTool("text")}
                 >
                   T
                 </ToolButton>
-                <div className="flex flex-wrap items-center justify-center gap-1.5 px-1 lg:mt-1">
+
+                <div className="flex flex-wrap items-center justify-center gap-1 lg:mt-1">
                   {colors.map((swatch) => (
                     <button
                       key={swatch}
                       type="button"
+                      onClick={() => setColor(swatch)}
                       title={swatch}
                       aria-label={`Color ${swatch}`}
-                      onClick={() => setColor(swatch)}
-                      style={{ backgroundColor: swatch }}
-                      className={`h-5 w-5 rounded-full transition-transform ${
-                        color.toLowerCase() === swatch.toLowerCase()
-                          ? "scale-110 ring-2 ring-[#ff7417] ring-offset-1"
-                          : "hover:scale-110"
+                      className={`h-5 w-5 rounded-full border-2 ${
+                        color === swatch
+                          ? "scale-110 border-[#ff7417]"
+                          : "border-transparent"
                       }`}
+                      style={{ backgroundColor: swatch }}
                     />
                   ))}
                 </div>
+
                 <input
                   type="color"
-                  title="Custom color"
                   value={color}
                   onChange={(event) => setColor(event.target.value)}
                   className="h-9 w-9 cursor-pointer rounded-lg border-0 p-0"
+                  title="Custom color"
                 />
                 <input
                   type="range"
-                  title={`Stroke size: ${size}`}
                   min="1"
                   max="24"
                   value={size}
                   onChange={(event) => setSize(Number(event.target.value))}
                   className="lg:mt-2 lg:h-24 lg:[writing-mode:vertical-lr]"
+                  title={`Brush size: ${size}px`}
                 />
               </div>
 
@@ -1237,7 +1297,7 @@ export default function WhiteboardPage() {
                   onPointerUp={finishPointer}
                   onPointerCancel={finishPointer}
                   onLostPointerCapture={finishPointer}
-                  className={`h-auto w-full max-w-[1200px] select-none touch-none rounded-lg bg-white shadow ${getCursorForTool(tool)}`}
+                  className="h-auto w-full max-w-[1200px] touch-none rounded-lg bg-white shadow"
                 />
               </div>
 
@@ -1249,7 +1309,7 @@ export default function WhiteboardPage() {
                   <button
                     key={item.id}
                     type="button"
-                    onClick={() => activateBoard(item)}
+                    onClick={() => openBoard(item)}
                     className={`mt-2 w-full truncate rounded-xl p-3 text-left text-sm font-bold ${
                       item.id === board.id
                         ? "bg-orange-50 text-[#ff7417]"
@@ -1292,13 +1352,14 @@ export default function WhiteboardPage() {
   );
 }
 
-function ToolButton({ active, onClick, title, children }) {
+function ToolButton({ active, title, onClick, children }) {
   return (
     <button
       type="button"
+      onClick={onClick}
       title={title}
       aria-label={title}
-      onClick={onClick}
+      aria-pressed={active}
       className={`grid h-10 w-10 place-items-center rounded-xl text-lg font-bold ${
         active ? "bg-orange-100 text-[#ff7417]" : "text-gray-500 hover:bg-gray-50"
       }`}
