@@ -6,7 +6,9 @@
 .whiteboard-workspace:fullscreen .whiteboard-canvas-shell { width: 100%; height: 100%; min-height: 100vh; padding: 0; border: 0; border-radius: 0; }
 .whiteboard-workspace:fullscreen canvas { width: 100%; height: 100%; max-width: none; border-radius: 0; background: #000000 !important; }
 .whiteboard-canvas-shell { background-color: #000000 !important; }
-.whiteboard-workspace:fullscreen .whiteboard-tools { top: 16px; bottom: auto; left: 16px; width: 64px; max-width: none; transform: none; flex-direction: column; }
+.whiteboard-workspace:fullscreen .whiteboard-tools { top: 16px; bottom: 16px; left: 16px; width: 64px; max-width: none; max-height: calc(100vh - 32px); transform: none; flex-direction: column; flex-wrap: nowrap; overflow-y: auto; overflow-x: hidden; gap: 4px; }
+.whiteboard-workspace:fullscreen .whiteboard-tools::-webkit-scrollbar { width: 4px; }
+.whiteboard-workspace:fullscreen .whiteboard-tools::-webkit-scrollbar-thumb { border-radius: 999px; background: #d1d5db; }
 .whiteboard-workspace:fullscreen .whiteboard-tools input[type="range"] { width: auto; height: 96px; writing-mode: vertical-lr; }
 .whiteboard-fullscreen-nav { user-select: none; }
 .whiteboard-workspace:fullscreen .whiteboard-fullscreen-nav { display: flex !important; }
