@@ -1348,7 +1348,7 @@ export default function WhiteboardPage() {
                 Clear page
               </button>
 
-              <div className="whiteboard-canvas-shell flex h-full min-h-[calc(100vh-230px)] w-full items-start justify-center overflow-auto rounded-2xl border border-gray-200 bg-black p-3 shadow-sm">
+              <div style={{ backgroundColor: "#000000" }} className="whiteboard-canvas-shell flex h-full min-h-[calc(100vh-230px)] w-full items-start justify-center overflow-auto rounded-2xl border border-gray-200 bg-black p-3 shadow-sm">
                 <canvas
                   ref={canvasRef}
                   width={PAGE_WIDTH}
@@ -1358,6 +1358,7 @@ export default function WhiteboardPage() {
                   onPointerUp={finishPointer}
                   onPointerCancel={finishPointer}
                   onLostPointerCapture={finishPointer}
+                  style={{ backgroundColor: "#000000" }}
                   className="h-auto w-full max-w-[1200px] touch-none rounded-lg bg-black shadow"
                 />
               </div>
