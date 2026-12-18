@@ -1230,15 +1230,14 @@ export default function WhiteboardPage() {
             </div>
 
             <div ref={workspaceRef} className="whiteboard-workspace relative min-h-[calc(100vh-230px)] overflow-hidden rounded-2xl bg-gray-100 p-0 [&:fullscreen]:min-h-screen [&:fullscreen]:rounded-none">
-              {isFullscreen && <div className="whiteboard-fullscreen-topbar absolute left-1/2 top-4 z-30 items-center gap-2 rounded-2xl border border-gray-100/80 bg-white/95 p-2 shadow-xl backdrop-blur-sm">
-                <button type="button" onClick={undo} disabled={!canUndo} className="tool-btn disabled:opacity-40" title="Undo">↶ Undo</button>
-                <button type="button" onClick={redo} disabled={!canRedo} className="tool-btn disabled:opacity-40" title="Redo">↷ Redo</button>
-                <span className="mx-1 h-6 w-px bg-gray-200" />
-                <button type="button" onClick={() => goToPage(pageIndex - 1)} disabled={pageIndex === 0} className="page-btn disabled:opacity-40" title="Previous page">←</button>
-                <span className="min-w-20 text-center text-sm font-black">Page {pageIndex + 1} / {pageCount}</span>
-                <button type="button" onClick={() => goToPage(pageIndex + 1)} disabled={pageIndex >= pageCount - 1} className="page-btn disabled:opacity-40" title="Next page">→</button>
-              </div>}
               <div className="whiteboard-tools absolute left-4 top-4 z-20 flex max-w-[calc(100%-2rem)] flex-wrap items-center gap-2 rounded-2xl border border-gray-100/80 bg-white/95 p-2 shadow-xl backdrop-blur-sm lg:w-16 lg:flex-col">
+                <div className="whiteboard-fullscreen-nav hidden items-center gap-1 border-b border-gray-100 pb-2 lg:flex-col lg:border-b-0 lg:border-r lg:pb-2 lg:pr-2">
+                  <button type="button" onClick={undo} disabled={!canUndo} className="tool-btn disabled:opacity-40" title="Undo">↶</button>
+                  <button type="button" onClick={redo} disabled={!canRedo} className="tool-btn disabled:opacity-40" title="Redo">↷</button>
+                  <button type="button" onClick={() => goToPage(pageIndex - 1)} disabled={pageIndex === 0} className="tool-btn disabled:opacity-40" title="Previous page">←</button>
+                  <span className="whitespace-nowrap text-[10px] font-black">{pageIndex + 1}/{pageCount}</span>
+                  <button type="button" onClick={() => goToPage(pageIndex + 1)} disabled={pageIndex >= pageCount - 1} className="tool-btn disabled:opacity-40" title="Next page">→</button>
+                </div>
                 <ToolButton
                   active={tool === "pen"}
                   title="Pen"
